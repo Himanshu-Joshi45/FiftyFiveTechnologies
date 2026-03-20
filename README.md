@@ -7,8 +7,8 @@ A fully containerized 3-tier web application demonstrating Docker best practices
 ## Stack
 
 - **Frontend**: Nginx (Alpine) - Static HTML + Reverse Proxy
-- **Backend**: Node.js with Express (Alpine) - REST API
-- **Database**: MySQL 8.0 - Persistent storage
+- **Backend**: Node.js with Express 
+- **Database**: MySQL
 
 ---
 
@@ -58,8 +58,7 @@ All services communicate over: docker-3tier-network (bridge)
 
 1. **Clone the repository**
    ```bash
-   git clone <repository-url>
-   cd <repository-name>
+   git clone https://github.com/Himanshu-Joshi45/FiftyFiveTechnologies.git
    ```
 
 2. **Configure environment variables**
@@ -68,11 +67,12 @@ All services communicate over: docker-3tier-network (bridge)
    ```
    Edit `.env` and set your database credentials:
    ```env
-   DB_ROOT_PASSWORD=root_password
-   DB_NAME=appdb
-   DB_USER=appuser
-   DB_PASSWORD=secure_password
+   MYSQL_ROOT_PASSWORD=root_password
+   MYSQL_DATABASE=appdb
+   MYSQL_USER=appuser
+   MYSQL_PASSWORD=secure_password
    BACKEND_PORT=3000
+   BACKEND_URL=http://backend:3000
    ```
 
 3. **Build and start all services**
@@ -84,71 +84,6 @@ All services communicate over: docker-3tier-network (bridge)
    - Frontend: http://localhost
    - Backend API: http://localhost/api/
    - Health Check: http://localhost/api/health
-
----
-
-## Explanation
-
-### How Backend Waits for MySQL
-
-The backend implements a **retry mechanism** with the following behavior:
-
-1. **Connection Retry Loop**: On startup, the backend attempts to connect to MySQL up to 30 times with a 2-second delay between attempts.
-2. **Graceful Degradation**: If MySQL is unavailable, the backend still starts and serves requests. The `/health` endpoint returns `503 Service Unavailable` until the database connection is established.
-3. **Docker Compose Dependencies**: `depends_on` with `service_healthy` condition ensures the backend only starts after MySQL passes its health check (`mysqladmin ping`).
-
-**Code snippet** (`backend/server.js:15-40`):
-```javascript
-async function initializeDatabase() {
-  const maxRetries = 30;
-  const retryDelay = 2000;
-
-  for (let i = 0; i < maxRetries; i++) {
-    try {
-      dbPool = mysql.createPool(dbConfig);
-      const connection = await dbPool.getConnection();
-      connection.release();
-      return true;
-    } catch (error) {
-      if (i < maxRetries - 1) {
-        await new Promise(resolve => setTimeout(resolve, retryDelay));
-      }
-    }
-  }
-  return false;
-}
-```
-
-### How Nginx Gets Backend URL
-
-The Nginx configuration uses **dynamic environment variable injection** at runtime:
-
-1. **Template File**: `nginx.conf.template` contains `${BACKEND_URL}` placeholder.
-2. **envsubst Command**: On container startup, the CMD runs:
-   ```bash
-   envsubst '${BACKEND_URL}' < nginx.conf.template > nginx.conf
-   ```
-3. **Docker Compose**: Sets `BACKEND_URL=http://backend:3000` via environment variable.
-
-**Dockerfile** (`frontend/Dockerfile:18`):
-```dockerfile
-CMD ["/bin/sh", "-c", "envsubst '${BACKEND_URL}' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf && exec nginx -g 'daemon off;'"]
-```
-
-**Template snippet** (`frontend/nginx.conf.template:26-27`):
-```nginx
-location /api/ {
-    proxy_pass ${BACKEND_URL}/;
-}
-```
-
-### How Services Communicate
-
-1. **Custom Bridge Network**: All services are on `docker-3tier-network`.
-2. **Service Discovery**: Docker's built-in DNS resolves service names:
-   - `frontend` → `backend` via service name
-   - `backend` → `database` via service name
-3. **No Hardcoded IPs**: All connections use service names, making the setup portable.
 
 ---
 
@@ -207,72 +142,6 @@ docker compose logs -f backend
 
 ---
 
-## Failure Scenario
-
-### Test: MySQL Container Restart
-
-**Command**:
-```bash
-docker restart mysql-db
-```
-
-### What Happens
-
-1. **MySQL Goes Down** (t=0s)
-   - MySQL container stops, closing all connections
-   - Backend loses database connection
-
-2. **Backend Response** (t=0-5s)
-   - Existing requests may fail with connection errors
-   - New `/health` requests return `503 Service Unavailable`:
-     ```json
-     {
-       "status": "unhealthy",
-       "database": "error",
-       "message": "Connection lost to MySQL server during query",
-       "timestamp": "..."
-     }
-     ```
-   - Basic `/` endpoint continues to work (no DB dependency)
-
-3. **MySQL Restarts** (t=5-15s)
-   - Container starts up
-   - MySQL initialization takes ~10 seconds
-   - Health check (`mysqladmin ping`) begins passing
-
-4. **Backend Reconnects** (t=15-20s)
-   - Backend's connection pool automatically reconnects
-   - MySQL connection pool handles reconnection transparently
-   - `/health` endpoint starts returning `200 OK`
-
-5. **Full Recovery** (t=20s)
-   - All services operational
-   - No manual intervention required
-
-### Recovery Time
-
-**Total: ~15-20 seconds**
-
-Breakdown:
-- MySQL restart: ~10s (container + MySQL init)
-- Connection pool reconnect: ~5s (automatic)
-- Health check propagation: ~5s (10s interval)
-
-### How This is Handled
-
-1. **Connection Pooling**: The `mysql2` library maintains a connection pool that automatically reconnects when connections are lost.
-
-2. **Graceful Error Handling**: The backend doesn't crash; it returns appropriate HTTP 503 errors during downtime.
-
-3. **Health Checks**: Docker Compose health checks ensure dependent services are aware of MySQL's state.
-
-4. **Logging**: All connection attempts and errors are logged to stdout:
-   ```
-   [2024-01-15T10:30:15.000Z] MySQL connection failed: Connection lost to MySQL server
-   [2024-01-15T10:30:17.000Z] Successfully reconnected to MySQL database
-   ```
-
----
 
 ## Technical Features Implemented
 
@@ -308,56 +177,25 @@ Breakdown:
 ```
 .
 ├── frontend/
-│   ├── Dockerfile              # Multi-stage, non-root user
+│   ├── Dockerfile             
 │   ├── .dockerignore
-│   ├── nginx.conf.template     # envsubst template
-│   └── index.html              # Static HTML
+│   ├── nginx.conf.template     
+│   └── index.html              
 ├── backend/
-│   ├── Dockerfile              # Multi-stage, non-root user
+│   ├── Dockerfile             
 │   ├── .dockerignore
 │   ├── package.json
-│   └── server.js               # Express API with retry logic
-├── docker-compose.yml          # Orchestration with health checks
-├── .env.example                # Template for environment variables
+│   └── server.js              
+├── docker-compose.yml         
+├── .env.example                
 ├── .gitignore
 └── README.md
 ```
 
 ---
 
-## Troubleshooting
+## 👨‍💻 Developer
 
-### Backend can't connect to MySQL
-- Check `.env` credentials match
-- Verify MySQL health: `docker compose ps`
-- View logs: `docker compose logs database`
-
-### Nginx 502 Bad Gateway
-- Check backend health: `curl http://localhost:3000/health`
-- Verify network: `docker network inspect docker-3tier-network`
-- Check backend logs: `docker compose logs backend`
-
-### Ports already in use
-- Stop conflicting services using ports 80, 3000, or 3306
-- Or modify ports in `docker-compose.yml`
-
----
-
-## Cleanup
-
-```bash
-# Stop and remove containers
-docker compose down
-
-# Remove containers and volumes (deletes database data)
-docker compose down -v
-
-# Remove images
-docker compose down --rmi all
-```
-
----
-
-## Author
-
-Created for FiftyFive Technologies DevOps Intern Assessment
+Himanshu Joshi
+- [GitHub](https://github.com/Himanshu-Joshi45)
+- ---
