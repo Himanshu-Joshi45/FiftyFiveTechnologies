@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Docker 3-Tier Application</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            padding: 40px;
+            max-width: 600px;
+            width: 100%;
+        }
+
+        h1 {
+            color: #2d3748;
+            margin-bottom: 12px;
+            font-size: 32px;
+        }
+
+        .subtitle {
+            color: #718096;
+            margin-bottom: 32px;
+            font-size: 16px;
+        }
+
+        .info-card {
+            background: #f7fafc;
+            border-left: 4px solid #667eea;
+            padding: 16px;
+            margin-bottom: 24px;
+            border-radius: 4px;
+        }
+
+        .info-card h3 {
+            color: #2d3748;
+            margin-bottom: 8px;
+            font-size: 18px;
+        }
+
+        .info-card p {
+            color: #4a5568;
+            line-height: 1.6;
+        }
+
+        .button-group {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 24px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            flex: 1;
+            min-width: 150px;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: #5a67d8;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-secondary {
+            background: #48bb78;
+            color: white;
+        }
+
+        .btn-secondary:hover {
+            background: #38a169;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(72, 187, 120, 0.4);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        #response {
+            background: #2d3748;
+            color: #e2e8f0;
+            padding: 20px;
+            border-radius: 8px;
+            font-family: 'Monaco', 'Courier New', monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            white-space: pre-wrap;
+            word-break: break-word;
+            max-height: 300px;
+            overflow-y: auto;
+            display: none;
+        }
+
+        #response.show {
+            display: block;
+        }
+
+        .status {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 600;
+            margin-left: 8px;
+        }
+
+        .status.healthy {
+            background: #c6f6d5;
+            color: #22543d;
+        }
+
+        .status.unhealthy {
+            background: #fed7d7;
+            color: #742a2a;
+        }
+
+        .loader {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            border: 2px solid #f3f3f3;
+            border-top: 2px solid #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-left: 8px;
+            vertical-align: middle;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .architecture {
+            background: #edf2f7;
+            padding: 20px;
+            border-radius: 8px;
+            margin-top: 24px;
+        }
+
+        .architecture h3 {
+            color: #2d3748;
+            margin-bottom: 12px;
+        }
+
+        .architecture code {
+            display: block;
+            color: #4a5568;
+            font-family: 'Monaco', 'Courier New', monospace;
+            font-size: 12px;
+            line-height: 1.8;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Docker 3-Tier Application</h1>
+        <p class="subtitle">FiftyFive Technologies - DevOps Intern Assessment</p>
+
+        <div class="info-card">
+            <h3>Architecture</h3>
+            <p>This application demonstrates a containerized 3-tier architecture with Nginx frontend, Node.js backend, and MySQL database.</p>
+        </div>
+
+        <div class="button-group">
+            <button class="btn-primary" onclick="testRootEndpoint()">Test API Root</button>
+            <button class="btn-secondary" onclick="testHealthEndpoint()">Check Health</button>
+        </div>
+
+        <div id="response"></div>
+
+        <div class="architecture">
+            <h3>Request Flow</h3>
+            <code>Browser → Nginx:80 → /api → Backend:3000 → MySQL:3306</code>
+        </div>
+    </div>
+
+    <script>
+        async function makeRequest(endpoint, buttonText) {
+            const responseDiv = document.getElementById('response');
+            responseDiv.className = 'show';
+            responseDiv.textContent = 'Loading...';
+
+            try {
+                const response = await fetch(endpoint);
+                const data = await response.json();
+
+                responseDiv.textContent = JSON.stringify(data, null, 2);
+
+                if (response.ok) {
+                    responseDiv.style.borderLeft = '4px solid #48bb78';
+                } else {
+                    responseDiv.style.borderLeft = '4px solid #f56565';
+                }
+            } catch (error) {
+                responseDiv.textContent = `Error: ${error.message}`;
+                responseDiv.style.borderLeft = '4px solid #f56565';
+            }
+        }
+
+        function testRootEndpoint() {
+            makeRequest('/api/', 'Test API Root');
+        }
+
+        function testHealthEndpoint() {
+            makeRequest('/api/health', 'Check Health');
+        }
+    </script>
+</body>
+</html>
