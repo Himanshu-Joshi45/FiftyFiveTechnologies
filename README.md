@@ -153,23 +153,6 @@ docker compose logs -f backend
 - ✅ **Logging**: All services log to stdout/stderr, viewable via `docker compose logs`
 - ✅ **Failure Handling**: Documented MySQL restart scenario with recovery behavior
 
-### Bonus Features
-
-- ✅ **Multi-stage Builds**: Backend uses builder stage for dependencies
-- ✅ **Non-root Users**:
-  - Backend runs as user `nodejs` (UID 1001)
-  - Frontend runs as user `nginxuser` (UID 1001)
-
-### Containerization Best Practices
-
-- ✅ Alpine-based images (minimal size)
-- ✅ `.dockerignore` for each service
-- ✅ Minimal layers with combined RUN commands
-- ✅ Named Docker volume for MySQL persistence
-- ✅ Custom bridge network with service discovery
-- ✅ Environment-based configuration (no hardcoded values)
-- ✅ `.env.example` committed, `.env` gitignored
-
 ---
 
 ## Project Structure
